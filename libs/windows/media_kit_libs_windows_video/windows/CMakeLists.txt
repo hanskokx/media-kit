@@ -269,6 +269,34 @@ file(
   "${ANGLE_LIB_DIR}/libc++.dll"
 )
 
+# TEMPORARY: the windows-arm64 ANGLE archive is published without its DLLs
+# (only headers and import libraries). Take ARM64 builds of the same ANGLE
+# DLLs from Electron's official win32-arm64 release until the archive is fixed.
+if("${FLUTTER_TARGET_PLATFORM}" STREQUAL "windows-arm64"
+   AND NOT EXISTS "${ANGLE_LIB_DIR}/libEGL.dll")
+  set(ANGLE_ARM64_DLLS_ZIP "${CMAKE_BINARY_DIR}/electron-win32-arm64.zip")
+  message(STATUS "ANGLE archive has no DLLs; fetching ARM64 ones from Electron...")
+  file(
+    DOWNLOAD
+    "https://github.com/electron/electron/releases/download/v33.2.0/electron-v33.2.0-win32-arm64.zip"
+    "${ANGLE_ARM64_DLLS_ZIP}"
+    EXPECTED_HASH SHA256=8b275a19cadfdb4b65f3f2a5214592125300c336210e02a674e652b8401f4b36
+    TLS_VERIFY ON
+  )
+  file(
+    ARCHIVE_EXTRACT
+    INPUT "${ANGLE_ARM64_DLLS_ZIP}"
+    DESTINATION "${ANGLE_LIB_DIR}"
+    PATTERNS
+      libEGL.dll
+      libGLESv2.dll
+      vulkan-1.dll
+      vk_swiftshader.dll
+      d3dcompiler_47.dll
+  )
+  file(REMOVE "${ANGLE_ARM64_DLLS_ZIP}")
+endif()
+
 foreach(ANGLE_REQUIRED_FILE IN LISTS ANGLE_REQUIRED_FILES)
   if(NOT EXISTS "${ANGLE_REQUIRED_FILE}")
     file(REMOVE_RECURSE "${ANGLE_SRC}")
