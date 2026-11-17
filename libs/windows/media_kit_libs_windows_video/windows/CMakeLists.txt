@@ -103,6 +103,21 @@ set(
   "https://github.com/Carapacik/libmpv-win32-video-cmake/releases/download/${LIBMPV_RELEASE}/${LIBMPV}"
 )
 
+# TEMPORARY: the windows-arm64 libmpv from the 20261031 release fails to load
+# on Windows on ARM (LoadLibrary error 193). Keep using the 20241021 build,
+# which has the same archive layout, for ARM64 until that is sorted out.
+if("${FLUTTER_TARGET_PLATFORM}" STREQUAL "windows-arm64")
+  set(LIBMPV "mpv-dev-aarch64-20241021-git-0f78584.7z")
+  set(
+    LIBMPV_URL
+    "https://github.com/media-kit/libmpv-win32-video-cmake/releases/download/20241021/${LIBMPV}"
+  )
+  set(
+    LIBMPV_SHA256
+    "d445d02ab2ee60b1b5988f08ce4d2394cdcc594e98321b746a313313e96133ae"
+  )
+endif()
+
 set(LIBMPV_ARCHIVE "${CMAKE_BINARY_DIR}/${LIBMPV}")
 set(LIBMPV_SRC "${CMAKE_BINARY_DIR}/libmpv")
 set(LIBMPV_INCLUDE_DIR "${LIBMPV_SRC}/include/mpv")
