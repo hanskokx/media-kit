@@ -60,8 +60,19 @@ function(download_and_verify_sha256 url sha256 locationForArchive)
   message(STATUS "${locationForArchive} SHA-256 verification successful.")
 endfunction()
 
-# Use 7-Zip if available. Otherwise, use CMake to extract the archive.
-find_program(SEVENZ_EXECUTABLE NAMES 7z 7za)
+# The extractors, in order of preference. 7-Zip's installer doesn't add it to
+# PATH, so its folder is searched too.
+find_program(
+  SEVENZ_EXECUTABLE
+  NAMES 7z 7za
+  HINTS "$ENV{ProgramW6432}/7-Zip" "$ENV{ProgramFiles}/7-Zip"
+)
+find_program(
+  WINDOWS_TAR_EXECUTABLE
+  NAMES tar.exe
+  PATHS "$ENV{SystemRoot}/System32"
+  NO_DEFAULT_PATH
+)
 
 # Select the libmpv SDK for the target architecture.
 set(LIBMPV_RELEASE "20261123")
@@ -119,37 +130,56 @@ set(
   "${LIBMPV_RUNTIME_LIBRARY}"
 )
 
-# Extract the verified SDK into an empty directory.
-message(STATUS "Extracting ${LIBMPV}...")
-file(REMOVE_RECURSE "${LIBMPV_SRC}")
-file(MAKE_DIRECTORY "${LIBMPV_SRC}")
+# Extracts the SDK into an empty directory with the given command, and sets
+# LIBMPV_EXTRACTED when the result is usable.
+#
+# The exit code alone doesn't say: the ARM64 archive uses 7-Zip's ARM64 filter,
+# and `cmake -E tar` versions that can't decode it report an error, exit with 0
+# and leave libmpv-2.dll filled with zeros.
+function(extract_libmpv)
+  file(REMOVE_RECURSE "${LIBMPV_SRC}")
+  file(MAKE_DIRECTORY "${LIBMPV_SRC}")
 
+  string(JOIN " " command_line ${ARGN})
+  message(STATUS "Extracting ${LIBMPV}: ${command_line}")
+  execute_process(
+    COMMAND ${ARGN} "${LIBMPV_ARCHIVE}"
+    WORKING_DIRECTORY "${LIBMPV_SRC}"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE output
+    ERROR_VARIABLE error
+  )
+
+  set(header "")
+  if(EXISTS "${LIBMPV_RUNTIME_LIBRARY}")
+    file(READ "${LIBMPV_RUNTIME_LIBRARY}" header LIMIT 2 HEX)
+  endif()
+
+  # 4d5a is "MZ", the start of every Windows DLL.
+  if(result EQUAL 0 AND header STREQUAL "4d5a" AND NOT error MATCHES "error:")
+    set(LIBMPV_EXTRACTED TRUE PARENT_SCOPE)
+  else()
+    message(STATUS "Extraction failed (exit code ${result}): ${error}")
+  endif()
+endfunction()
+
+set(LIBMPV_EXTRACTED FALSE)
 if(SEVENZ_EXECUTABLE)
-  message(STATUS "Using 7zip for extraction: ${SEVENZ_EXECUTABLE}")
-  execute_process(
-    COMMAND "${SEVENZ_EXECUTABLE}" x -y "${LIBMPV_ARCHIVE}"
-    WORKING_DIRECTORY "${LIBMPV_SRC}"
-    RESULT_VARIABLE LIBMPV_EXTRACT_RESULT
-    OUTPUT_VARIABLE LIBMPV_EXTRACT_OUTPUT
-    ERROR_VARIABLE LIBMPV_EXTRACT_ERROR
-  )
-else()
-  message(STATUS "7zip not found, falling back to CMake tar")
-  execute_process(
-    COMMAND "${CMAKE_COMMAND}" -E tar xvf "${LIBMPV_ARCHIVE}"
-    WORKING_DIRECTORY "${LIBMPV_SRC}"
-    RESULT_VARIABLE LIBMPV_EXTRACT_RESULT
-    OUTPUT_VARIABLE LIBMPV_EXTRACT_OUTPUT
-    ERROR_VARIABLE LIBMPV_EXTRACT_ERROR
-  )
+  extract_libmpv("${SEVENZ_EXECUTABLE}" x -y)
+endif()
+if(NOT LIBMPV_EXTRACTED)
+  extract_libmpv("${CMAKE_COMMAND}" -E tar xf)
+endif()
+if(NOT LIBMPV_EXTRACTED AND WINDOWS_TAR_EXECUTABLE)
+  extract_libmpv("${WINDOWS_TAR_EXECUTABLE}" -xf)
 endif()
 
-if(NOT LIBMPV_EXTRACT_RESULT EQUAL 0)
+if(NOT LIBMPV_EXTRACTED)
   file(REMOVE_RECURSE "${LIBMPV_SRC}")
   message(
     FATAL_ERROR
-    "Failed to extract ${LIBMPV_ARCHIVE}:\n"
-    "${LIBMPV_EXTRACT_OUTPUT}\n${LIBMPV_EXTRACT_ERROR}"
+    "Failed to extract ${LIBMPV_ARCHIVE}. Install 7-Zip 23 or newer and "
+    "build again."
   )
 endif()
 
